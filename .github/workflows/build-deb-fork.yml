@@ -1,0 +1,73 @@
+name: Build Linux .deb (Fork)
+
+on:
+  push:
+    branches:
+      - '*-fix'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Debian package version (e.g. 2.5.1+cosmic1)'
+        required: false
+        default: '2.5.1+cosmic1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-deb-fork-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-linux-deb-amd64:
+    name: Build, Test & Package .deb (amd64)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Install Debian/Ubuntu build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake ninja-build pkg-config \
+            libwayland-dev libdrm-dev wayland-protocols libpipewire-0.3-dev \
+            libssl-dev libpam0g-dev libsystemd-dev libei-dev libx264-dev libopenh264-7 \
+            libxkbcommon0 python3 dpkg-dev binutils
+
+      - name: Resolve package version
+        id: ver
+        shell: bash
+        run: |
+          VERSION="${{ inputs.version || '2.5.1+cosmic1' }}"
+          VERSION="${VERSION#v}"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Build and test Linux host
+        run: |
+          cmake -S linux -B build-linux -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DTAILREMOTE_VERSION="${{ steps.ver.outputs.version }}"
+          cmake --build build-linux --parallel
+          ctest --test-dir build-linux --output-on-failure
+
+      - name: Package .deb and checksums
+        run: |
+          ldd build-linux/tailremote
+          ./linux/packaging/deb/build-deb.sh \
+            --binary build-linux/tailremote \
+            --version "${{ steps.ver.outputs.version }}" \
+            --arch amd64 \
+            --out-dir dist
+          (cd dist && sha256sum tailremote_*.deb > SHA256SUMS.txt)
+          cat dist/SHA256SUMS.txt
+          dpkg-deb --info dist/tailremote_*.deb
+
+      - name: Upload .deb artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: tailremote-deb-amd64
+          path: |
+            dist/tailremote_*.deb
+            dist/SHA256SUMS.txt
+          if-no-files-found: error

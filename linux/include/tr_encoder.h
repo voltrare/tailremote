@@ -59,6 +59,9 @@ tr_codec_t tr_encoder_codec(const tr_encoder_t *enc);
 bool tr_encoder_supports_hevc(void);
 bool tr_encoder_supports_hdr10(void);
 
+/* Probe whether the active encoder backend can ingest DMA-BUF frames directly. */
+bool tr_encoder_supports_dmabuf(void);
+
 typedef struct {
     const char *backend; /* "nvenc", "vaapi", "sw_h264", or "none" */
     bool h264;

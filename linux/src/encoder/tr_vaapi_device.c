@@ -494,3 +494,48 @@ bool tr_vaapi_config_supports_drm_prime2(const vaapi_libs_t *l, VADisplay dpy, V
     }
     return supported;
 }
+
+bool tr_vaapi_supports_dmabuf(void) {
+    static pthread_mutex_t probe_lock = PTHREAD_MUTEX_INITIALIZER;
+    static int cached = -1;
+
+    pthread_mutex_lock(&probe_lock);
+    if (cached >= 0) {
+        bool res = (cached == 1);
+        pthread_mutex_unlock(&probe_lock);
+        return res;
+    }
+
+    bool supported = false;
+    vaapi_libs_t libs;
+    if (tr_vaapi_load_libs(&libs)) {
+        int fd = -1;
+        VADisplay dpy = NULL;
+        VAProfile profile = VAProfileNone;
+        VAEntrypoint ep = VAEntrypointEncSlice;
+        uint32_t rc = 0, packed = 0;
+
+        bool opened = tr_vaapi_open_display(&libs, TR_CODEC_H264, 0, false, 0,
+                                            &fd, &dpy, &profile, &ep, &rc, &packed);
+        if (!opened) {
+            opened = tr_vaapi_open_display(&libs, TR_CODEC_HEVC, 0, false, 0,
+                                           &fd, &dpy, &profile, &ep, &rc, &packed);
+        }
+        if (opened) {
+            VAConfigID vpp_cfg = VA_INVALID_ID;
+            if (libs.vaCreateConfig(dpy, VAProfileNone, VAEntrypointVideoProc,
+                                    NULL, 0, &vpp_cfg) == VA_STATUS_SUCCESS &&
+                vpp_cfg != VA_INVALID_ID) {
+                supported = tr_vaapi_config_supports_drm_prime2(&libs, dpy, vpp_cfg);
+                libs.vaDestroyConfig(dpy, vpp_cfg);
+            }
+            libs.vaTerminate(dpy);
+            close(fd);
+        }
+        tr_vaapi_unload_libs(&libs);
+    }
+
+    cached = supported ? 1 : 0;
+    pthread_mutex_unlock(&probe_lock);
+    return supported;
+}

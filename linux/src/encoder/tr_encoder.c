@@ -28,6 +28,7 @@ extern int tr_vaapi_set_bitrate(void *ctx, uint32_t bitrate_bps);
 extern const char *tr_vaapi_backend_name(const void *ctx);
 extern void tr_vaapi_destroy(void *ctx);
 extern bool tr_vaapi_supports_hevc(void);
+extern bool tr_vaapi_supports_dmabuf(void);
 extern bool tr_vaapi_probe(bool *has_h264, bool *has_hevc, char *vendor_out, size_t vendor_cap);
 #endif
 
@@ -240,6 +241,40 @@ static void probe_hdr10(void) {
 bool tr_encoder_supports_hdr10(void) {
     pthread_once(&hdr_probe_once, probe_hdr10);
     return hdr10_supported;
+}
+
+bool tr_encoder_supports_dmabuf(void) {
+    const char *env = getenv("TAILREMOTE_DISABLE_DMABUF");
+    if (env && env[0] != '\0' && strcmp(env, "0") != 0) {
+        return false;
+    }
+
+    static pthread_mutex_t probe_lock = PTHREAD_MUTEX_INITIALIZER;
+    static int cached = -1;
+
+    pthread_mutex_lock(&probe_lock);
+    if (cached >= 0) {
+        bool res = (cached == 1);
+        pthread_mutex_unlock(&probe_lock);
+        return res;
+    }
+
+    bool supported = false;
+    bool nv_h264 = false, nv_hevc = false;
+    if (tr_nvenc_probe(&nv_h264, &nv_hevc)) {
+        /* NVENC backend ingests SHM frames only (rejects frame->is_dmabuf). */
+        supported = false;
+    } else {
+#ifdef TAILREMOTE_HAS_VAAPI
+        supported = tr_vaapi_supports_dmabuf();
+#else
+        supported = false;
+#endif
+    }
+
+    cached = supported ? 1 : 0;
+    pthread_mutex_unlock(&probe_lock);
+    return supported;
 }
 
 void tr_encoder_probe(tr_encoder_probe_t *out) {

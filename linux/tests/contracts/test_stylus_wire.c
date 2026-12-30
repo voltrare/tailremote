@@ -96,6 +96,7 @@ int tr_encoder_encode(tr_encoder_t *enc, const tr_frame_t *frame, bool force_idr
 int tr_encoder_set_bitrate(tr_encoder_t *enc, uint32_t bitrate_bps) { (void)enc; (void)bitrate_bps; return 0; }
 const char *tr_encoder_backend_name(const tr_encoder_t *enc) { (void)enc; return "sw_h264"; }
 tr_codec_t tr_encoder_codec(const tr_encoder_t *enc) { (void)enc; return TR_CODEC_H264; }
+bool tr_encoder_supports_dmabuf(void) { return true; }
 
 tr_audio_t *tr_audio_create(tr_audio_pkt_cb cb, void *userdata) { (void)cb; (void)userdata; return NULL; }
 int tr_audio_start(tr_audio_t *audio) { (void)audio; return 0; }
